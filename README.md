@@ -19,33 +19,22 @@ The data intentionally includes realistic messiness: mixed casing
 ("Python" vs "python "), skill aliases ("Node.js" vs "NodeJS"), and
 sparse fresh-graduate profiles.
 
-## Setup (3 steps)
-
-1. Clone the repository and enter it:
-   ```bash
-   git clone <repo-url>
-   cd resume-matcher-ai
-   ```
-2. Create a virtual environment and install pinned dependencies:
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate        # Windows
-   # source .venv/bin/activate   # macOS / Linux
-   pip install -r requirements.txt
-   ```
-3. Generate the synthetic dataset:
-   ```bash
-   python src/matcher/data_gen.py
-   ```
-
-## Run the tests
+## Setup (single-command onboarding)
 
 ```bash
-python -m pytest tests/ -q
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m matcher.data_gen --seed 42 --out data/synthetic
+pytest -v
 ```
 
-The tests prove that two runs with `seed=42` produce identical data
-and byte-identical output files, and that all required fields exist.
+On Windows, activate the environment with `.venv\Scripts\activate`
+instead of the `source` command. Everything else is identical.
+
+The generator writes `candidates.jsonl` (300), `jobs.jsonl` (60) and
+`outcomes.jsonl` (1,200) into `data/synthetic/`. Two runs with
+`seed=42` produce byte-identical files; the tests verify this with
+SHA-256 checksums.
 
 ## Repository layout
 
@@ -61,7 +50,8 @@ resume-matcher-ai/
 ├── tests/
 │   └── test_data_gen.py   # Proves two runs with seed=42 match identically
 ├── data/synthetic/        # Generated JSONL files
-├── requirements.txt       # Pinned versions
+├── requirements.txt       # Pinned exact versions
+├── pytest.ini             # pythonpath = src
 ├── .env.example           # Placeholder config only — no real keys
 └── README.md
 ```

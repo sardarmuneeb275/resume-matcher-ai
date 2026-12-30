@@ -1,12 +1,8 @@
 """Tests proving the synthetic data generator is reproducible."""
 
 import hashlib
-import os
-import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-from src.matcher.data_gen import generate_all, write_jsonl
+from matcher.data_gen import generate_all, write_jsonl
 
 
 def _hash_rows(rows, tmp_path, name):

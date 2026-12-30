@@ -13,9 +13,7 @@ sparse fresh-graduate profiles) because later weeks clean and
 normalize exactly these problems.
 
 Run it with:
-    python -m src.matcher.data_gen
-or:
-    python src/matcher/data_gen.py
+    python -m matcher.data_gen --seed 42 --out data/synthetic
 """
 
 import json
@@ -28,10 +26,7 @@ NUM_CANDIDATES = 300
 NUM_JOBS = 60
 NUM_OUTCOMES = 1200
 
-CITIES = [
-    "Karachi", "Lahore", "Islamabad", "Rawalpindi", "Faisalabad",
-    "Multan", "Peshawar", "Quetta", "Hyderabad", "Rawalakot",
-]
+CITIES = ["Lahore", "Karachi", "Islamabad", "Peshawar", "Multan"]
 
 # Each skill has messy aliases, like real resumes do.
 SKILL_ALIASES = {
@@ -50,13 +45,19 @@ SKILL_ALIASES = {
     "Communication": ["Communication", "communication", "Teamwork"],
     "HTML": ["HTML", "html", "HTML5"],
     "CSS": ["CSS", "css", "CSS3"],
+    "Vue": [" Vue3 ", "Vue.js", "vuejs", "Vue"],
+    "C++": ["C++", "c++", "CPP"],
 }
 
 JOB_TITLES = [
-    "Data Science Intern", "Machine Learning Engineer", "Backend Developer",
-    "Frontend Developer", "Full Stack Developer", "Data Analyst",
-    "AI Engineer", "Python Developer", "Business Intelligence Analyst",
-    "Web Developer",
+    # Backend roles
+    "Backend Developer", "Python Developer", "API Developer",
+    # AI/ML roles
+    "Machine Learning Engineer", "AI Engineer", "Data Science Intern",
+    # Data roles
+    "Data Analyst", "Business Intelligence Analyst", "Data Engineer",
+    # Frontend roles
+    "Frontend Developer", "Web Developer", "UI Developer",
 ]
 
 FIRST_NAMES = [
@@ -69,8 +70,8 @@ LAST_NAMES = [
     "Aslam", "Butt", "Akhtar", "Nawaz", "Farooq", "Aziz", "Mehmood",
 ]
 
-START_DATE = datetime(2026, 7, 1)
-END_DATE = datetime(2026, 12, 31)  # 6 months of timestamps
+START_DATE = datetime(2026, 1, 1)
+END_DATE = datetime(2026, 6, 30)  # 6 months of timestamps
 
 
 def _random_datetime(rng):
@@ -88,7 +89,7 @@ def _pick_skills(rng, count):
 def generate_candidates(rng):
     candidates = []
     for i in range(1, NUM_CANDIDATES + 1):
-        years_exp = rng.choice([0, 0, 1, 1, 2, 2, 3, 4, 5, 7])
+        years_exp = rng.choice([0, 0, 1, 1, 2, 2, 3, 4, 5, 6])
         # Fresh graduates (0 years) get sparse profiles.
         skill_count = rng.randint(1, 3) if years_exp == 0 else rng.randint(3, 7)
         skills = _pick_skills(rng, skill_count)
@@ -157,22 +158,31 @@ def write_jsonl(rows, path):
             f.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
 
 
-def main(output_dir=None):
+def main(output_dir=None, seed=SEED):
     if output_dir is None:
         project_root = os.path.dirname(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         output_dir = os.path.join(project_root, "data", "synthetic")
     os.makedirs(output_dir, exist_ok=True)
 
-    candidates, jobs, outcomes = generate_all(seed=SEED)
+    candidates, jobs, outcomes = generate_all(seed=seed)
     write_jsonl(candidates, os.path.join(output_dir, "candidates.jsonl"))
     write_jsonl(jobs, os.path.join(output_dir, "jobs.jsonl"))
     write_jsonl(outcomes, os.path.join(output_dir, "outcomes.jsonl"))
 
     print(f"Generated {len(candidates)} candidates, {len(jobs)} jobs, "
-          f"{len(outcomes)} outcomes (seed={SEED})")
+          f"{len(outcomes)} outcomes (seed={seed})")
     print(f"Written to: {output_dir}")
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Generate seeded synthetic matcher data.")
+    parser.add_argument("--seed", type=int, default=SEED,
+                        help="Random seed (default: 42)")
+    parser.add_argument("--out", default=None,
+                        help="Output directory (default: data/synthetic)")
+    args = parser.parse_args()
+    main(output_dir=args.out, seed=args.seed)

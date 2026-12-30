@@ -21,7 +21,9 @@ million pairs) with a detailed model is far too slow. The system
 therefore works in two stages, the standard recall-then-rank pattern
 used by production search and recommendation systems.
 
-**Stage 1 — Fast recall (< 25 ms).** For a given candidate, retrieve
+**Offline indexing.** Whenever a job is published or edited, its canonical skill set and TF-IDF/MiniLM embedding vector are precomputed and stored, so online requests never pay indexing cost.
+
+**Stage 1 — Fast recall (< 20 ms).** For a given candidate, retrieve
 the top-100 most promising jobs out of 5,000. Two cheap signals are
 combined:
 
@@ -38,18 +40,21 @@ The union of both lists, deduplicated and capped at 100, is passed
 to Stage 2. Stage 1 optimises for *recall* — not missing good jobs —
 not for perfect ordering.
 
-**Stage 2 — Explainable re-ranker (< 125 ms).** Only the 100
+**Stage 2 — Explainable re-ranker (< 80 ms).** Only the 100
 surviving jobs get the expensive, detailed scoring. For each job the
 re-ranker computes a transparent 0–100 score from named components:
-required-skill coverage, preferred-skill coverage, experience fit,
-and semantic similarity between resume text and job description. It
+transparent weights: 0.55 mandatory skills + 0.20 preferred skills
++ 0.15 text/semantic cosine + 0.10 experience alignment. If less
+than 50% of mandatory skills match, the total score is capped at 55,
+so a candidate missing most requirements can never look like a strong
+match through preferred skills alone. It
 also computes `matched_required` and `missing_required` skill lists
 by set comparison against the canonical taxonomy (Section 2). Because
 the score is a weighted sum of named parts, every point can be
 explained — there is no black box. 100 jobs x a few set operations
-each fits comfortably in the 125 ms budget on a normal CPU.
+each fits comfortably in the 80 ms budget on a normal CPU.
 
-Total budget: under 150 ms per candidate, with no paid API keys.
+Total budget: p95 under 150 ms per candidate, with no paid API keys.
 
 ## 2. Canonical Skill Taxonomy Design
 
@@ -92,23 +97,21 @@ recommended job. The exact contract is:
   "candidate_id": "CAND-0042",
   "job_id": "JOB-017",
   "job_title": "Data Science Intern",
-  "score": 78,
+  "score": 74.5,
   "matched_required": ["python", "sql", "pandas"],
   "missing_required": ["scikit-learn"],
   "matched_preferred": ["power-bi"],
-  "score_breakdown": {
-    "required_skill_coverage": 45,
-    "preferred_skill_coverage": 10,
-    "experience_fit": 13,
-    "semantic_similarity": 10
-  },
-  "model_version": "matcher-v1.0.0",
+  "breakdown": {"mandatory": 41.3, "preferred": 15.0, "semantic": 10.2, "experience": 8.0},
+  "model_version": "hybrid-v1.0",
+  "fallback_used": false,
   "upskilling_tip": "Learn scikit-learn basics (train/test split, Logistic Regression) to unlock this and 214 similar jobs."
 }
 ```
 
-Rules: `score` is an integer 0–100 and always equals the sum of the
-`score_breakdown` values (maxima 60 + 15 + 15 + 10). Skill lists
+Rules: `score` is a float 0–100 and always equals the sum of the
+`breakdown` values (maxima 55 + 20 + 15 + 10, matching the Stage 2
+weights). `fallback_used` is true only when the semantic module was
+unavailable and the deterministic ontology score was served instead. Skill lists
 contain canonical IDs only. `model_version` is included in every
 response so any score can be traced to the exact model that produced
 it. `upskilling_tip` names the single missing required skill that
@@ -127,9 +130,9 @@ do the same. Chronological splitting gives an honest estimate of
 real-world performance.
 
 **Fairness — excluded proxy features.** The following are never used
-as scoring features, directly or through proxies: gender, age,
-university name, and city-based stereotypes (for example assuming
-candidates from a certain city are stronger). City is used only as
+as scoring features, directly or through proxies: candidate name, gender, age, CNIC, home address, university tier,
+and city-based stereotypes (for example assuming candidates from a
+certain city are stronger). City is used only as
 an explicit user-chosen location filter, never as a quality signal.
 Resume text embeddings are checked for proxy leakage, because a
 model can relearn excluded attributes from names or institution
@@ -141,6 +144,6 @@ of crashing: Stage 1 falls back to the skill inverted index alone,
 and Stage 2 sets the `semantic_similarity` component to 0 and
 re-normalises the remaining weights so scores stay on the 0–100
 scale. The response still returns matched/missing skills and the
-breakdown, `model_version` records the fallback mode
-(`matcher-v1.0.0-fallback`), and an alert is logged. A slightly
+breakdown, `fallback_used: true` is set in the response, and an alert is logged.
+The p95 latency SLO of 150 ms still applies in fallback mode. A slightly
 weaker but explainable answer is always better than an error page.

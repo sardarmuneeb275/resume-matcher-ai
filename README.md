@@ -60,3 +60,14 @@ resume-matcher-ai/
 
 Copy `.env.example` to `.env` for local settings. Never commit real
 API keys or secrets — `.env` is listed in `.gitignore`.
+
+## Week 2: Skill Taxonomy & Normalizer
+
+`data/taxonomy.json` maps 129 aliases to 72 canonical skills across
+ML/Data, Backend, Frontend and DevOps/Cloud.
+`src/matcher/taxonomy/normalizer.py` exposes
+`extract_skills(text) -> {"canonical_skills": [...], "matched_aliases": [...]}`
+(unique, sorted). Safe token lookarounds make punctuation skills
+(C++, C#, .NET, Node.js) match cleanly while "Go" never matches
+"Google" and "R" never matches "React". Covered by
+`tests/test_normalizer.py` (20 tests); run `pytest -v`.

@@ -6,8 +6,10 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GOLDEN = ROOT / "data" / "golden_eval" / "golden_pairs.jsonl"
-CHECKSUM = ROOT / "data" / "golden_eval" / "golden_pairs.jsonl.sha256"
+GOLDEN = ROOT / "eval" / "golden_v1.jsonl"
+CHECKSUM = ROOT / "eval" / "golden_v1.jsonl.sha256"
+DEV = ROOT / "eval" / "dev_eval.jsonl"
+HOLDOUT = ROOT / "eval" / "holdout_eval.jsonl"
 SPEC = ROOT / "docs" / "GOLDEN_EVAL_SET.md"
 
 
@@ -30,11 +32,31 @@ def test_labels_are_0_to_3_and_all_present():
     assert set(labels) == {0, 1, 2, 3}
 
 
-def test_at_least_20_percent_hard_negatives():
+def test_label_mix_matches_benchmark():
+    labels = Counter(p["label"] for p in load_pairs())
+    assert labels == {3: 24, 2: 36, 1: 30, 0: 30}  # 20/30/25/25 %
+
+
+def test_hard_negatives_are_25_percent():
     pairs = load_pairs()
     hard = sum(p["hard_negative"] for p in pairs)
-    assert hard / len(pairs) >= 0.20
+    assert hard / len(pairs) == 0.25
     assert all(p["label"] == 0 for p in pairs if p["hard_negative"])
+
+
+def test_dev_holdout_split():
+    dev = [json.loads(l) for l in DEV.read_text().splitlines()]
+    holdout = [json.loads(l) for l in HOLDOUT.read_text().splitlines()]
+    assert len(dev) == 70
+    assert len(holdout) == 50
+    dev_ids = {p["pair_id"] for p in dev}
+    holdout_ids = {p["pair_id"] for p in holdout}
+    assert not dev_ids & holdout_ids
+    assert dev_ids | holdout_ids == {p["pair_id"] for p in load_pairs()}
+    # Holdout is checksum-pinned; tuning on it is forbidden.
+    digest = hashlib.sha256(HOLDOUT.read_bytes()).hexdigest()
+    recorded = (ROOT / "eval" / "holdout_eval.jsonl.sha256").read_text().split()[0]
+    assert digest == recorded
 
 
 def test_sparse_fresh_grads_present():

@@ -27,16 +27,13 @@ _LEFT = r"(?<![A-Za-z0-9_+#])(?<![A-Za-z0-9]\.)"
 _RIGHT = r"(?![A-Za-z0-9_+#])(?!\.[A-Za-z0-9])"
 
 
-@lru_cache(maxsize=1)
-def _compiled_aliases() -> list[tuple[str, re.Pattern[str]]]:
-    """Load the taxonomy once and compile one pattern per alias.
+def _compile_taxonomy(path: Path) -> list[tuple[str, re.Pattern[str]]]:
+    """Compile one pattern per alias, longest alias first.
 
-    Patterns are sorted longest-alias-first so that, when matches
-    overlap (e.g. "asp.net" vs ".net"), the longest match wins.
+    Longest-first ordering means that when matches overlap
+    (e.g. "asp.net" vs ".net"), the longest match wins.
     """
-    taxonomy: dict[str, list[str]] = json.loads(
-        TAXONOMY_PATH.read_text(encoding="utf-8")
-    )
+    taxonomy: dict[str, list[str]] = json.loads(path.read_text(encoding="utf-8"))
     pairs: list[tuple[str, str]] = []
     for canonical, aliases in taxonomy.items():
         for alias in aliases:
@@ -48,16 +45,22 @@ def _compiled_aliases() -> list[tuple[str, re.Pattern[str]]]:
     ]
 
 
-def extract_skills(text: str) -> dict:
-    """Extract canonical skills mentioned in free text.
+@lru_cache(maxsize=1)
+def _compiled_aliases() -> list[tuple[str, re.Pattern[str]]]:
+    """Load the default taxonomy once and cache its patterns."""
+    return _compile_taxonomy(TAXONOMY_PATH)
 
-    Returns a dict with:
-      - "canonical_skills": unique canonical skill names, sorted.
-      - "matched_aliases": the raw alias text as it appeared in the
-        input, unique and sorted (case-insensitive).
-    """
-    if not text or not text.strip():
-        return {"canonical_skills": [], "matched_aliases": []}
+
+# Hard cap on input size: a 100KB resume is truncated, never scanned
+# whole, so regex work stays bounded (no ReDoS-style blowups).
+MAX_CHARS = 50_000
+
+
+def _extract(text: str | None, patterns: list[tuple[str, re.Pattern[str]]],
+             max_chars: int) -> dict:
+    snippet = (text or "")[:max_chars]
+    if not snippet.strip():
+        return {"canonical_skills": [], "matched_aliases": [], "count": 0}
 
     # Collect every match, then drop overlaps keeping the longest span
     # (patterns are already ordered longest-alias-first).
@@ -65,8 +68,8 @@ def extract_skills(text: str) -> dict:
     canonical_found: set[str] = set()
     raw_found: dict[str, str] = {}  # lowercase -> first raw form seen
 
-    for canonical, pattern in _compiled_aliases():
-        for match in pattern.finditer(text):
+    for canonical, pattern in patterns:
+        for match in pattern.finditer(snippet):
             start, end = match.span()
             if any(start < a_end and end > a_start for a_start, a_end in accepted_spans):
                 continue  # overlaps a longer match already accepted
@@ -74,7 +77,40 @@ def extract_skills(text: str) -> dict:
             canonical_found.add(canonical)
             raw_found.setdefault(match.group(0).lower(), match.group(0))
 
+    canonical_skills = sorted(canonical_found)
     return {
-        "canonical_skills": sorted(canonical_found),
+        "canonical_skills": canonical_skills,
         "matched_aliases": sorted(raw_found.values(), key=str.lower),
+        "count": len(canonical_skills),
     }
+
+
+def extract_skills(text: str | None) -> dict:
+    """Extract canonical skills mentioned in free text.
+
+    Returns a dict with:
+      - "canonical_skills": unique canonical skill names, sorted.
+      - "matched_aliases": the raw alias text as it appeared in the
+        input, unique and sorted (case-insensitive).
+      - "count": number of canonical skills found.
+    None and empty text return empty results; input is capped at
+    MAX_CHARS characters.
+    """
+    return _extract(text, _compiled_aliases(), MAX_CHARS)
+
+
+class SkillNormalizer:
+    """Reusable normalizer bound to one taxonomy file.
+
+    Compiles all alias patterns once at construction, then extracts
+    skills from any number of texts. Input is capped at max_chars
+    characters so oversized resumes cannot blow up regex time.
+    """
+
+    def __init__(self, taxonomy_path: Path = TAXONOMY_PATH,
+                 max_chars: int = MAX_CHARS):
+        self.max_chars = max_chars
+        self.patterns = _compile_taxonomy(Path(taxonomy_path))
+
+    def extract(self, text: str | None) -> dict:
+        return _extract(text, self.patterns, self.max_chars)

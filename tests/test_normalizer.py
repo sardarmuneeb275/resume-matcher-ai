@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from matcher.taxonomy.normalizer import extract_skills
+from matcher.taxonomy.normalizer import SkillNormalizer, extract_skills
 
 TAXONOMY_PATH = Path(__file__).resolve().parents[1] / "data" / "taxonomy.json"
 
@@ -62,8 +62,10 @@ def test_duplicates_are_unique_and_sorted():
 
 
 def test_empty_text():
-    assert extract_skills("") == {"canonical_skills": [], "matched_aliases": []}
-    assert extract_skills("   ") == {"canonical_skills": [], "matched_aliases": []}
+    empty = {"canonical_skills": [], "matched_aliases": [], "count": 0}
+    assert extract_skills("") == empty
+    assert extract_skills("   ") == empty
+    assert extract_skills(None) == empty
 
 
 def test_no_skills_in_plain_text():
@@ -135,3 +137,26 @@ def test_skill_next_to_punctuation():
 def test_java_does_not_match_javascript():
     assert skills("JavaScript only") == ["javascript"]
     assert skills("Java and JavaScript") == ["java", "javascript"]
+
+
+def test_benchmark_case_punctuation_and_vue3():
+    assert skills("Built APIs in C++, Node.js, and Vue3") == ["cpp", "nodejs", "vue"]
+
+
+def test_benchmark_case_zero_false_positives():
+    assert skills("Used Google Analytics and React for good growth") == ["react"]
+
+
+def test_oversized_input_is_capped():
+    big = "Python " + ("filler text " * 10000) + " Docker"
+    result = extract_skills(big)  # ~130KB, capped at 50KB
+    assert result["canonical_skills"] == ["python"]
+    assert result["count"] == 1
+
+
+def test_skill_normalizer_class():
+    normalizer = SkillNormalizer(TAXONOMY_PATH)
+    result = normalizer.extract("NodeJS and sklearn")
+    assert result["canonical_skills"] == ["nodejs", "scikit-learn"]
+    assert result["count"] == 2
+    assert normalizer.extract(None)["count"] == 0

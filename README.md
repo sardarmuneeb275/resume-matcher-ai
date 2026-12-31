@@ -71,3 +71,11 @@ ML/Data, Backend, Frontend and DevOps/Cloud.
 (C++, C#, .NET, Node.js) match cleanly while "Go" never matches
 "Google" and "R" never matches "React". Covered by
 `tests/test_normalizer.py` (20 tests); run `pytest -v`.
+
+## Week 2: Golden Evaluation Set
+
+`docs/GOLDEN_EVAL_SET.md` specifies the frozen 120-pair golden set
+(4 role families, 0–3 rubric, 20% hard negatives, 20% sparse
+fresh-grads) in `data/golden_eval/golden_pairs.jsonl`, generated
+deterministically by `tools/generate_golden_set.py` and pinned by
+SHA-256 checksum. It is a holdout yardstick: never tune on it.

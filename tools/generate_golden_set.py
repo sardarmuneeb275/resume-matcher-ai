@@ -1,7 +1,7 @@
 """Generate the frozen Golden Evaluation Set (Week 2, Task 3).
 
 Deterministic: running this script always produces byte-identical
-data/golden_eval/golden_pairs.jsonl. The SHA-256 of that file is
+eval/golden_v1.jsonl. The SHA-256 of that file is
 recorded in docs/GOLDEN_EVAL_SET.md and golden_pairs.jsonl.sha256;
 any change to the set requires a version bump there.
 """
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "data" / "golden_eval" / "golden_pairs.jsonl"
+OUT = ROOT / "eval" / "golden_v1.jsonl"
 
 # Per role family: job title, required skills, and candidate skill
 # profiles for each relevance label. Label 0 profiles split into
@@ -58,17 +58,22 @@ FAMILIES = {
 }
 
 # 30 pairs per family x 4 families = 120 pairs.
-# Label mix per family: 3->7, 2->8, 1->7, 0->8 (6 hard + 2 easy),
-# so hard negatives are 24/120 = 20% of the set.
-PLAN = [("3", 7), ("2", 8), ("1", 7), ("hard0", 6), ("easy0", 2)]
+# Benchmark label mix: 20% Ideal (3), 30% Strong (2), 25% Adjacent
+# (1), 25% Hard Negative (0). Per family that is 6 / 9 / 7-8 / 8-7,
+# alternating the 1 and 0 counts so totals land exactly on
+# 24 / 36 / 30 / 30. Every label-0 pair is a hard negative.
+PLANS = [
+    [("3", 6), ("2", 9), ("1", 8), ("hard0", 7)],
+    [("3", 6), ("2", 9), ("1", 7), ("hard0", 8)],
+]
 CITIES = ["Lahore", "Karachi", "Islamabad", "Peshawar", "Multan"]
 
 
 def build_pairs() -> list[dict]:
     pairs: list[dict] = []
     counter = 0
-    for family, spec in FAMILIES.items():
-        for tier, count in PLAN:
+    for family_index, (family, spec) in enumerate(FAMILIES.items()):
+        for tier, count in PLANS[family_index % 2]:
             label = 0 if tier.endswith("0") else int(tier)
             for i in range(count):
                 counter += 1
@@ -110,9 +115,35 @@ def main() -> None:
     text = "".join(json.dumps(p, sort_keys=True) + "\n" for p in pairs)
     OUT.write_text(text, encoding="utf-8")
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    (OUT.parent / "golden_pairs.jsonl.sha256").write_text(
-        f"{digest}  golden_pairs.jsonl\n", encoding="utf-8"
+    (OUT.parent / "golden_v1.jsonl.sha256").write_text(
+        f"{digest}  golden_v1.jsonl\n", encoding="utf-8"
     )
+    # Stratified split: dev_eval (70 pairs, tuning allowed) and
+    # holdout_eval (50 locked pairs, SHA-256 pinned, touched only at
+    # Week 5/6 release). Within each family+label group, pairs are
+    # dealt alternately so both splits keep the same label mix.
+    dev, holdout = [], []
+    groups: dict[tuple[str, int], list[dict]] = {}
+    for pair in pairs:
+        groups.setdefault((pair["role_family"], pair["label"]), []).append(pair)
+    for group in groups.values():
+        dev_target = round(len(group) * 70 / 120)
+        dev.extend(group[:dev_target])
+        holdout.extend(group[dev_target:])
+    # Rounding can drift by a pair or two; rebalance deterministically.
+    while len(dev) > 70:
+        holdout.append(dev.pop())
+    while len(dev) < 70:
+        dev.append(holdout.pop())
+    for name, rows in [("dev_eval.jsonl", dev), ("holdout_eval.jsonl", holdout)]:
+        rows_sorted = sorted(rows, key=lambda r: r["pair_id"])
+        split_text = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows_sorted)
+        (OUT.parent / name).write_text(split_text, encoding="utf-8")
+        split_digest = hashlib.sha256(split_text.encode("utf-8")).hexdigest()
+        (OUT.parent / f"{name}.sha256").write_text(
+            f"{split_digest}  {name}\n", encoding="utf-8"
+        )
+        print(f"{name}: {len(rows_sorted)} pairs, sha256={split_digest}")
     print(f"{len(pairs)} pairs written, sha256={digest}")
 
 
